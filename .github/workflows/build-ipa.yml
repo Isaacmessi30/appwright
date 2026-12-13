@@ -23,6 +23,11 @@ on:
         description: "Release tag for versioning (sN, e.g. s1)"
         required: true
         default: "s1"
+      run_tests:
+        description: "Run EditRunKit tests first (advisory; uncheck to iterate faster on build errors)"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -43,6 +48,7 @@ jobs:
       # A red test step must not block producing the IPA; failures stay visible
       # in the step log. Remove continue-on-error once tests are stable in CI.
       - name: EditRunKit tests
+        if: inputs.run_tests
         continue-on-error: true
         working-directory: host/EditRunKit
         run: swift test

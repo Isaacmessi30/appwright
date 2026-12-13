@@ -36,10 +36,10 @@ if command -v heavy >/dev/null; then
     -derivedDataPath "$ROOT/work/build/host-app-device" -archivePath "$ARCHIVE" \
     archive CODE_SIGNING_ALLOWED=NO \
     MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD") > "$ROOT/work/app-device-archive-$SLUG.log" 2>&1 \
-    || { tail -30 "$ROOT/work/app-device-archive-$SLUG.log"; exit 1; }
+    || { grep -E "error:" "$ROOT/work/app-device-archive-$SLUG.log" | head -60; tail -30 "$ROOT/work/app-device-archive-$SLUG.log"; exit 1; }
 else
   run_archive > "$ROOT/work/app-device-archive-$SLUG.log" 2>&1 \
-    || { tail -30 "$ROOT/work/app-device-archive-$SLUG.log"; exit 1; }
+    || { grep -E "error:" "$ROOT/work/app-device-archive-$SLUG.log" | head -60; tail -30 "$ROOT/work/app-device-archive-$SLUG.log"; exit 1; }
 fi
 "$ROOT/scripts/package-ipa.sh" "$ARCHIVE" "$IPA"
 # Record the build commit next to the IPA (publish.sh tags the GitHub release with it); "dirty" if the tree had changes.
