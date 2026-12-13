@@ -223,27 +223,7 @@ struct ProjectListView: View {
     var body: some View {
         List {
             if !rows.isEmpty {
-                Section {
-                    ForEach(rows) { row in
-                        Button { onOpen(row.id) } label: { ProjectRow(result: row, installedIcon: installedIcons[row.id]) }
-                            .foregroundStyle(.primary)
-                            .swipeActions(edge: .trailing) {
-                                Button("Delete", systemImage: "trash") { projectToDelete = row }.tint(.red)
-                                Button("Rename", systemImage: "pencil") { prompt(NamePrompt(row: row)) }.tint(.indigo)
-                            }
-                            .contextMenu {
-                                Button("Rename…", systemImage: "pencil") { prompt(NamePrompt(row: row)) }
-                                Button("Share Source…", systemImage: "square.and.arrow.up.on.square") {
-                                    sourceSharing.share(projectID: row.id, store: env.store)
-                                }
-                                Button("Delete", systemImage: "trash", role: .destructive) { projectToDelete = row }
-                            }
-                    }
-                } footer: {
-                    if skippedCount > 0 {
-                        Text("\(BuildReport.count(skippedCount, "folder")) couldn't be read and \(skippedCount == 1 ? "is" : "are") hidden.")
-                    }
-                }
+                projectsSection
             }
         }
         // Outside the List: as a list row the actions were laid out at the screen bottom, under the tab bar.
@@ -292,6 +272,32 @@ struct ProjectListView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    /// Split out of `body` so the type-checker stays within budget on this
+    /// very large view (Swift 6.3 times out on the inline expression).
+    private var projectsSection: some View {
+        Section {
+            ForEach(rows) { row in
+                Button { onOpen(row.id) } label: { ProjectRow(result: row, installedIcon: installedIcons[row.id]) }
+                    .foregroundStyle(.primary)
+                    .swipeActions(edge: .trailing) {
+                        Button("Delete", systemImage: "trash") { projectToDelete = row }.tint(.red)
+                        Button("Rename", systemImage: "pencil") { prompt(NamePrompt(row: row)) }.tint(.indigo)
+                    }
+                    .contextMenu {
+                        Button("Rename…", systemImage: "pencil") { prompt(NamePrompt(row: row)) }
+                        Button("Share Source…", systemImage: "square.and.arrow.up.on.square") {
+                            sourceSharing.share(projectID: row.id, store: env.store)
+                        }
+                        Button("Delete", systemImage: "trash", role: .destructive) { projectToDelete = row }
+                    }
+            }
+        } footer: {
+            if skippedCount > 0 {
+                Text("\(BuildReport.count(skippedCount, "folder")) couldn't be read and \(skippedCount == 1 ? "is" : "are") hidden.")
+            }
         }
     }
 
@@ -494,16 +500,20 @@ private struct ProjectRow: View {
     var body: some View {
         layout {
             icon
-            VStack(alignment: .leading, spacing: 3) {
-                Text(result.name).font(.body.weight(.medium)).lineLimit(isLarge ? nil : 1)
-                subtitle.font(.subheadline).foregroundStyle(.secondary).lineLimit(isLarge ? nil : 1)
-                ProjectTypeBadge(type: result.projectType)
-            }
+            nameStack
             if !isLarge { Spacer(minLength: 8) }
             ResultIcon(succeeded: result.lastBuild?.succeeded).imageScale(isLarge ? .medium : .large)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())
+    }
+
+    private var nameStack: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(result.name).font(.body.weight(.medium)).lineLimit(isLarge ? nil : 1)
+            subtitle.font(.subheadline).foregroundStyle(.secondary).lineLimit(isLarge ? nil : 1)
+            ProjectTypeBadge(type: result.projectType)
+        }
     }
 
     /// The same identity the Apps tab shows once the app is built; the Swift tile for a project not built yet.
