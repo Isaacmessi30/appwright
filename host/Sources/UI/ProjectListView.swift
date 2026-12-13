@@ -221,40 +221,13 @@ struct ProjectListView: View {
     @Environment(RuntimeServices.self) private var runtime
 
     var body: some View {
-        List {
-            if !rows.isEmpty {
-                projectsSection
-            }
-        }
-        // Outside the List: as a list row the actions were laid out at the screen bottom, under the tab bar.
-        .overlay { if rows.isEmpty { emptyState } }
-        .navigationTitle("Projects")
-        .toolbar { toolbar }
-        .task(id: env.session.lastBuildRevision) { reload() }
-        .task { if env.scenario?.opensAgentSettings == true { isShowingAgentSettings = true } }
-        .task { runAgentDemo() }
-        .task { if env.scenario?.opensTemplatePicker == true { isShowingNewProject = true } }
-        .onAppear(perform: reload)
-        .sheet(isPresented: $isShowingAgentSettings) { SettingsSheet(env: env) }
-        .sheet(isPresented: $isShowingAddKey) { AddAPIKeySheet(settings: env.agentSettings) }
-        .task { if env.scenario?.opensAddAPIKey == true { isShowingAddKey = true } }
-        .sheet(isPresented: $isShowingAgentPrompt) {
-            NavigationStack {
-                AgentPromptSheet(settings: env.agentSettings, initialPrompt: agentPromptSeed) { prompt, staged in
-                    isShowingAgentPrompt = false
-                    startAgent(prompt: prompt, staged: staged)
-                }
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .modifier(ProjectImportPresentation(model: env.importModel, hasToken: env.gitHubToken.hasToken,
-                                            request: $importRequest, onImported: didImport,
-                                            gitHubSeed: env.scenario?.importDemo?.gitHubText ?? ""))
-        .task { await runImportDemo() }
-        .sheet(isPresented: $isShowingNewProject) {
-            NewProjectSheet(initialTemplate: env.scenario?.picksTemplate ?? .blank, onCreate: create,
-                            onOpenSettings: { isShowingAgentSettings = true })
-        }
+        alertLayer
+    }
+
+    /// Layers split so each type-checks within budget (Swift 6.3 times out on
+    /// the single giant modifier chain this view accumulated).
+    private var alertLayer: some View {
+        sheetLayer
         .alert("Rename Project", isPresented: isPromptingName, presenting: namePrompt) { prompt in
             TextField("Name", text: $nameDraft)
             Button("Cancel", role: .cancel) {}
@@ -273,6 +246,48 @@ struct ProjectListView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+    }
+
+    private var sheetLayer: some View {
+        listRoot
+        .sheet(isPresented: $isShowingAgentSettings) { SettingsSheet(env: env) }
+        .sheet(isPresented: $isShowingAddKey) { AddAPIKeySheet(settings: env.agentSettings) }
+        .task { if env.scenario?.opensAddAPIKey == true { isShowingAddKey = true } }
+        .sheet(isPresented: $isShowingAgentPrompt) {
+            NavigationStack {
+                AgentPromptSheet(settings: env.agentSettings, initialPrompt: agentPromptSeed) { prompt, staged in
+                    isShowingAgentPrompt = false
+                    startAgent(prompt: prompt, staged: staged)
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .modifier(ProjectImportPresentation(model: env.importModel, hasToken: env.gitHubToken.hasToken,
+                                            request: $importRequest, onImported: didImport,
+                                            gitHubSeed: env.scenario?.importDemo?.gitHubText ?? ""))
+        .task { await runImportDemo() }
+        .sheet(isPresented: $isShowingNewProject) {
+            NewProjectSheet(initialTemplate: env.scenario?.picksTemplate ?? .blank,
+                            onCreate: { name, choice in try create(name: name, choice: choice) },
+                            onOpenSettings: { isShowingAgentSettings = true })
+        }
+    }
+
+    private var listRoot: some View {
+        List {
+            if !rows.isEmpty {
+                projectsSection
+            }
+        }
+        // Outside the List: as a list row the actions were laid out at the screen bottom, under the tab bar.
+        .overlay { if rows.isEmpty { emptyState } }
+        .navigationTitle("Projects")
+        .toolbar { toolbar }
+        .task(id: env.session.lastBuildRevision) { reload() }
+        .task { if env.scenario?.opensAgentSettings == true { isShowingAgentSettings = true } }
+        .task { runAgentDemo() }
+        .task { if env.scenario?.opensTemplatePicker == true { isShowingNewProject = true } }
+        .onAppear(perform: reload)
     }
 
     /// Split out of `body` so the type-checker stays within budget on this
