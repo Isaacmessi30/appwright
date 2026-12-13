@@ -38,9 +38,9 @@ final class JITStatusManager: ObservableObject {
     func refresh() {
         // CS_OPS_STATUS = 0, CS_DEBUGGED = 0x10000000 (sys/codesign.h). Numeric
         // literals: Swift's Darwin overlay does not reliably export the names.
-        var flags: uint32_t = 0
+        var flags: UInt32 = 0
         let result = withUnsafeMutableBytes(of: &flags) { bytes in
-            csops(getpid(), 0, bytes.baseAddress, MemoryLayout<uint32_t>.size)
+            csops(getpid(), 0, bytes.baseAddress, MemoryLayout<UInt32>.size)
         }
         guard result == 0 else {
             state = .unknown

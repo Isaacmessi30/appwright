@@ -298,15 +298,15 @@ final class LinuxAgentController: ObservableObject {
     private static func schema(_ properties: [(key: String, type: String, description: String)],
                                required: [String]) -> JSONValue {
         let members: [JSONValue.Member] = properties.map { pair in
-            JSONValue.Member(key: pair.key, value: .object([
-                ("type", .string(pair.type)),
-                ("description", .string(pair.description)),
+            JSONValue.Member(key: pair.key, value: JSONValue.object([
+                JSONValue.Member(key: "type", value: .string(pair.type)),
+                JSONValue.Member(key: "description", value: .string(pair.description)),
             ]))
         }
-        return .object([
-            ("type", .string("object")),
-            ("properties", .object(members)),
-            ("required", .array(required.map { .string($0) })),
+        return JSONValue.object([
+            JSONValue.Member(key: "type", value: .string("object")),
+            JSONValue.Member(key: "properties", value: JSONValue.object(members)),
+            JSONValue.Member(key: "required", value: .array(required.map { JSONValue.string($0) })),
         ])
     }
 

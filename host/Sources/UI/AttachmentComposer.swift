@@ -186,6 +186,10 @@ extension View {
     /// needs iOS 27; earlier systems paste images through the paperclip menu's "Paste Image" item.
     @ViewBuilder
     func pasteImagesAsAttachments(into composer: AttachmentComposer, isEnabled: Bool = true) -> some View {
+        // `pasteDestination` for image payloads exists only in the Xcode 27 SDK;
+        // older SDKs (CI runners on Xcode 26) reject it as unavailable in iOS.
+        // The paperclip menu's "Paste Image" item covers those builds.
+        #if compiler(>=6.4)
         if #available(iOS 27.0, *) {
             pasteDestination(for: PastedImagePayload.self) { payloads in
                 for image in payloads.compactMap(\.image) { Task { await composer.add(pasted: PastedRawImage(image: image)) } }
@@ -195,5 +199,8 @@ extension View {
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 }

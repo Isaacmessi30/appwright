@@ -15,8 +15,8 @@ enum AureliusCredentials {
     static let defaultPanelURL = URL(string: "https://panel.aureliushosting.com")!
 
     static func panelURL() -> URL {
-        if let saved = try? panelURLStore.readKey(), let saved,
-           let url = URL(string: saved), url.scheme == "https" || url.scheme == "http" {
+        let saved: String? = (try? panelURLStore.readKey()) ?? nil
+        if let saved, let url = URL(string: saved), url.scheme == "https" || url.scheme == "http" {
             return url
         }
         return defaultPanelURL
