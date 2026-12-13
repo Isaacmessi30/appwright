@@ -1,11 +1,11 @@
 [
   {
     "version": "1.0",
-    "buildVersion": "47",
-    "date": "2026-12-11T01:59:03Z",
-    "localizedDescription": "New app icon.",
-    "downloadURL": "ipa/Appwright-1.0-47.ipa",
-    "size": 62166155,
+    "buildVersion": "49",
+    "date": "2026-12-13T01:16:15Z",
+    "localizedDescription": "You can now import a signing certificate by opening a .p12 from the Files app or a share sheet. The certificate picker accepts files with the wrong extension, and a certificate stored in iCloud downloads before it's imported. Fixes #1.",
+    "downloadURL": "ipa/Appwright-1.0-49.ipa",
+    "size": 62520869,
     "minOSVersion": "17.0"
   }
 ]
