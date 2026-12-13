@@ -34,14 +34,20 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: macos-26
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
 
-      - name: Toolchain info
+      # Upstream Appwright is built with Xcode 27.2 / Swift 6.4.2
+      # (docs/building.md). The xcode-27 image ships it; select it so CI
+      # matches the supported toolchain instead of the image default (27.1).
+      - name: Select Xcode 27.2
         run: |
-          xcodebuild -version || true
-          swift --version || true
+          if [ -d /Applications/Xcode_27.2.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app
+          fi
+          xcodebuild -version
+          swift --version
 
       # Advisory: the upstream suite includes timing/process-spawning probe
       # tests that flake (runner kills the test process) on shared GH runners.
