@@ -2,7 +2,7 @@
   {
     "version": "1.0",
     "buildVersion": "49",
-    "date": "2026-12-13T01:01:36Z",
+    "date": "2026-12-13T01:10:47Z",
     "localizedDescription": "Open a .p12 from Files or the share sheet to import it; the certificate picker accepts mislabelled files; iCloud certificates download before import.",
     "downloadURL": "ipa/Appwright-1.0-49.ipa",
     "size": 62520869,

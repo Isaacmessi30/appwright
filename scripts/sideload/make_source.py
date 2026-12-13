@@ -36,7 +36,7 @@ SOURCE_DESCRIPTION = (
     "on its page."
 )
 DEFAULT_WEBSITE = "https://apps.blackpaw.studio"
-PUBLIC_BASE = DEFAULT_WEBSITE  # the public source; any other base is the private dev channel
+PUBLIC_BASE = "https://apps.blackpaw.studio"  # the public source; any other base is the private dev channel
 DEV_SOURCE_NAME = SOURCE_NAME + " (Dev)"
 DEV_SOURCE_SUBTITLE = "Private test builds, not the public source"
 REPO_URL = "https://github.com/blackpaw-studio/appwright"
