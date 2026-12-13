@@ -21,6 +21,8 @@ public final class IncomingP12Router {
     /// Why the last file couldn't be opened, for an alert. Cleared by `clear`.
     public private(set) var notice: String?
 
+    /// Counts opens; only the latest one may publish, so a slow (iCloud) read can't replace a newer file.
+    @ObservationIgnored private var latestOpen = 0
     @ObservationIgnored private let ownedFolders: [URL]
     @ObservationIgnored private let read: Read
     @ObservationIgnored private let remove: @Sendable (URL) -> Void
@@ -50,24 +52,39 @@ public final class IncomingP12Router {
     }
 
     func receive(_ url: URL) async {
+        latestOpen += 1
+        let open = latestOpen
         notice = nil
         defer { removeIfOwnedCopy(url) }
+        let result: Result<IncomingP12, Error>
         do {
-            incoming = IncomingP12(name: url.lastPathComponent, data: try await read(url))
-        } catch let rejection as CertificateImportRejection {
+            result = .success(IncomingP12(name: url.lastPathComponent, data: try await read(url)))
+        } catch {
+            result = .failure(error)
+        }
+        guard open == latestOpen else { return }
+        switch result {
+        case .success(let file):
+            incoming = file
+        case .failure(let rejection as CertificateImportRejection):
             incoming = nil
             notice = rejection.localizedDescription
-        } catch {
+        case .failure:
             incoming = nil
             notice = "Couldn't read that file."
         }
     }
 
-    /// Drops the file's bytes and the notice: on success, cancel and dismiss.
-    public func clear() {
+    /// Drops the file's bytes: on success, cancel and dismiss. With an `id`, only if that file is still the
+    /// one waiting, so finishing an older prompt never discards a newer file.
+    public func clear(_ id: IncomingP12.ID? = nil) {
+        guard id == nil || incoming?.id == id else { return }
         incoming = nil
         notice = nil
     }
+
+    /// The notice was shown; a file that arrived since stays.
+    public func dismissNotice() { notice = nil }
 
     private func removeIfOwnedCopy(_ url: URL) {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
