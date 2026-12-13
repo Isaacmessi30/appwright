@@ -57,7 +57,16 @@ public struct GuardedFetch: Sendable {
     private func stream(_ url: URL, maxBytes: Int, headers: @escaping Headers, sink: @escaping @Sendable (Data) -> Void) async throws {
         enum Raced { case finished(Result<Void, GuardedFetchError>), timedOut }
         let raced: Raced = await withTaskGroup(of: Raced.self) { group in
-            group.addTask { .finished(await Result { try await self.fetch(url, maxBytes: maxBytes, headers: headers, sink: sink) }.mapError(Self.classify)) }
+            group.addTask {
+                let result: Result<Void, Error>
+                do {
+                    try await self.fetch(url, maxBytes: maxBytes, headers: headers, sink: sink)
+                    result = .success(())
+                } catch {
+                    result = .failure(error)
+                }
+                return .finished(result.mapError(Self.classify))
+            }
             group.addTask {
                 do { try await self.sleep(self.timeout) } catch {}
                 return .timedOut

@@ -68,8 +68,8 @@ public enum BuildFeedback {
 
     /// The headline, the source excerpt when the file's lines are known and the line is in range, then the notes.
     private static func block(_ d: Diagnostic, lines: [Substring]?) -> String {
-        let excerpt = lines.flatMap { excerpt(of: d, in: $0) } ?? []
-        return ([headline(d)] + excerpt + d.notes.map { "    note: \($0)" }).joined(separator: "\n")
+        let excerptLines = lines.flatMap { excerpt(of: d, in: $0) } ?? []
+        return ([headline(d)] + excerptLines + d.notes.map { "    note: \($0)" }).joined(separator: "\n")
     }
 
     /// The line before, the failing line with a caret line under it, and the line after, numbered as in the file.
