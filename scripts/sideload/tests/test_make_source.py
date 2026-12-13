@@ -95,7 +95,6 @@ class SourceDoc(unittest.TestCase):
         self.assertEqual(app["bundleIdentifier"], "com.x")
         self.assertEqual(app["developerName"], "Blackpaw Studio")
         self.assertEqual(app["category"], "developer")
-        self.assertEqual((src["name"], src["subtitle"]), ("Blackpaw Studio", "Open-source apps from Blackpaw Studio"))
         self.assertEqual(app["subtitle"], "Build SwiftUI apps on your iPhone")
         self.assertTrue(app["localizedDescription"].startswith("Name builds SwiftUI apps on your iPhone"))
         self.assertIn("AGPL-3.0", app["localizedDescription"])
@@ -276,6 +275,22 @@ class PlistConsistency(unittest.TestCase):
     def test_matching_versions_return_pair(self):
         p = {"CFBundleShortVersionString": "0.1", "CFBundleVersion": "1"}
         self.assertEqual(ms.check_versions_match([p, dict(p)]), ("0.1", "1"))
+
+
+class SourceChannelName(unittest.TestCase):
+    def test_the_public_source_keeps_the_studio_name(self):
+        src = ms.build_source(ms.PUBLIC_BASE, "N", "com.x", [entry(1)], [], {})
+        self.assertEqual(src["name"], "Blackpaw Studio")
+
+    def test_any_other_base_is_named_as_the_dev_source(self):
+        src = ms.build_source("https://pub-x.r2.dev/secret", "N", "com.x", [entry(1)], [], {})
+        self.assertEqual(src["name"], "Blackpaw Studio (Dev)")
+        self.assertIn("test builds", src["subtitle"].lower())
+
+    def test_both_channels_keep_the_same_identifier(self):
+        public = ms.build_source(ms.PUBLIC_BASE, "N", "com.x", [entry(1)], [], {})
+        dev = ms.build_source("https://pub-x.r2.dev/secret", "N", "com.x", [entry(1)], [], {})
+        self.assertEqual(public["identifier"], dev["identifier"])
 
 
 if __name__ == "__main__":

@@ -36,6 +36,9 @@ SOURCE_DESCRIPTION = (
     "on its page."
 )
 DEFAULT_WEBSITE = "https://apps.blackpaw.studio"
+PUBLIC_BASE = DEFAULT_WEBSITE  # the public source; any other base is the private dev channel
+DEV_SOURCE_NAME = SOURCE_NAME + " (Dev)"
+DEV_SOURCE_SUBTITLE = "Private test builds, not the public source"
 REPO_URL = "https://github.com/blackpaw-studio/appwright"
 APP_SUBTITLE = "Build SwiftUI apps on your iPhone"
 APP_DESCRIPTION = (
@@ -170,11 +173,12 @@ def build_source(base_url, app_name, bundle_id, versions, entitlements, privacy,
     }
     if screenshots:
         app["screenshots"] = list(screenshots)
+    is_public = base == PUBLIC_BASE
     return {
-        "name": SOURCE_NAME,
+        "name": SOURCE_NAME if is_public else DEV_SOURCE_NAME,
         "identifier": SOURCE_IDENTIFIER,
         "sourceURL": f"{base}/source.json",
-        "subtitle": SOURCE_SUBTITLE,
+        "subtitle": SOURCE_SUBTITLE if is_public else DEV_SOURCE_SUBTITLE,
         "description": SOURCE_DESCRIPTION,
         "website": website,
         "iconURL": f"{base}/icon.png",
