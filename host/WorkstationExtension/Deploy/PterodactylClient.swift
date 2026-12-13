@@ -145,9 +145,26 @@ struct PterodactylClient {
         }
         let archive = fm.temporaryDirectory
             .appendingPathComponent("appwright-project-\(UUID().uuidString).zip")
-        try fm.zipItem(at: staging, to: archive, shouldKeepParent: false)
+        // In-process zip: NSFileCoordinator's .forUploading reading accessor
+        // materialises a zip of the staging folder (no zip binary on iOS, and
+        // FileManager.zipItem is unavailable to this target). The accessor URL
+        // is only valid inside the closure, so copy it out there.
+        var coordinatorError: NSError?
+        var zipped: URL?
+        NSFileCoordinator(filePresenter: nil).coordinate(
+            readingItemAt: staging, options: [.forUploading], error: &coordinatorError
+        ) { packagedURL in
+            do {
+                try fm.copyItem(at: packagedURL, to: archive)
+                zipped = archive
+            } catch {
+                coordinatorError = error as NSError
+            }
+        }
         try? fm.removeItem(at: staging)
-        return archive
+        if let coordinatorError { throw coordinatorError }
+        guard let zipped else { throw ClientError.zipFailed }
+        return zipped
     }
 
     // MARK: - Power, variables, commands
