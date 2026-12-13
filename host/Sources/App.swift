@@ -10,6 +10,9 @@ struct OnDeviceSwiftApp: App {
     @State private var router: AgentDeepLinkRouter
     /// `appwright://run/<id>` links and the Open App intent: launch an installed app once the app is ready.
     @State private var runLinks: RunLinkRouter
+    /// A .p12 opened from Files or a share sheet; the presenter shows its password prompt over whatever screen is up.
+    @State private var incomingP12: IncomingP12Router
+    @State private var incomingP12Presenter: IncomingP12Presenter
     /// The notification center keeps its delegate weakly.
     @State private var notificationDelegate: AgentNotificationDelegate
     /// Getting the iOS SDK; gates building app-wide.
@@ -19,9 +22,15 @@ struct OnDeviceSwiftApp: App {
 
     init() {
         SpawnProbe.exitIfChild()
-        _runtime = State(initialValue: RuntimeServices.live(installRoot: Self.installRoot(DebugLaunch.arguments),
-                                                            agentChecks: Self.agentChecks(DebugLaunch.arguments),
-                                                            notificationCenter: Self.notificationCenter(DebugLaunch.arguments)))
+        let runtime = RuntimeServices.live(installRoot: Self.installRoot(DebugLaunch.arguments),
+                                           agentChecks: Self.agentChecks(DebugLaunch.arguments),
+                                           notificationCenter: Self.notificationCenter(DebugLaunch.arguments))
+        _runtime = State(initialValue: runtime)
+        let incomingP12 = IncomingP12Router(ownedFolders: IncomingP12Router.systemOwnedFolders)
+        let incomingP12Presenter = IncomingP12Presenter(router: incomingP12) { await runtime.importFile($0, password: $1) }
+        incomingP12Presenter.startObserving()
+        _incomingP12 = State(initialValue: incomingP12)
+        _incomingP12Presenter = State(initialValue: incomingP12Presenter)
         let router = AgentDeepLinkRouter()
         // Created before the delegate: a built app's notification (P-12) carries a run link.
         let runLinks = RunLinkRouter()
@@ -112,7 +121,8 @@ struct OnDeviceSwiftApp: App {
             .sheet(isPresented: Bindable(sdkSetup).isPresentingSetup) { SDKSetupSheet().environment(sdkSetup) }
             // SideStore's and AltStore's certificate export calls back with appwright://certificate?cert=…&password=….
             // An agent link opens the project's sheet, a run link launches the app; anything else falls through to the runtime.
-            .onOpenURL { if !router.handle($0) && !runLinks.handle($0) { runtime.handleOpenURL($0) } }
+            // A .p12 or .pfx file goes to the same password prompt as Settings' "Import from file".
+            .onOpenURL { if !router.handle($0) && !runLinks.handle($0) && !incomingP12.handle($0) { runtime.handleOpenURL($0) } }
         }
     }
 

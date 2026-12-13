@@ -119,6 +119,13 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: studio.blackpaw.appwright
             CFBundleURLSchemes: [appwright]
+        # A tapped .p12/.pfx (Files, "Open in", a signer) opens the signing-certificate import; Alternate leaves other
+        # certificate apps as the default.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: "PKCS #12 Certificate"
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.rsa.pkcs-12]
         # Background agent (Phase 0 spike): continued processing task + Live Activity.
         NSSupportsLiveActivities: true
         # The agent's task identifiers are children of the running bundle id: as built, as re-signed by SideStore, and

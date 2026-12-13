@@ -81,7 +81,7 @@ struct SigningRuntimeView: View {
         .settingsAccessibilityLayout()
         .navigationTitle("Signing & Runtime")
         .navigationBarTitleDisplayMode(.inline)
-        .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.pkcs12], onCompletion: fileChosen)
+        .fileImporter(isPresented: $isPickingFile, allowedContentTypes: Self.pickableTypes, onCompletion: fileChosen)
         .sheet(item: $pending, onDismiss: { promptError = nil }) { file in
             P12PasswordSheet(fileName: file.name, initialError: promptError) { password in
                 let failure = await onImportFile(file.data, password)
@@ -146,6 +146,10 @@ struct SigningRuntimeView: View {
 
     private static let sdkRowID = "sdk"
 
+    /// A .p12 a signer or browser saved can carry no certificate type, so any file is selectable; a file that isn't a
+    /// PKCS#12 container is refused with the usual message.
+    static let pickableTypes: [UTType] = [.pkcs12, .data]
+
     private var sdkSection: some View {
         Section {
             NavigationLink(value: SettingsDestination.iosSDK) {
@@ -172,11 +176,20 @@ struct SigningRuntimeView: View {
         }
     }
 
-    /// Reads the chosen file under its security scope, capped before it is loaded, then asks for the password.
+    /// Reads the chosen file (coordinated, under its security scope, capped before it is loaded), then asks for the password.
     private func fileChosen(_ result: Result<URL, Error>) {
-        guard case .success(let url) = result else { return }
+        switch result {
+        case .failure(let error):
+            guard (error as? CocoaError)?.code != .userCancelled else { return }
+            fileError = "Couldn't open the file picker. Try again."
+        case .success(let url):
+            Task { await readChosen(url) }
+        }
+    }
+
+    private func readChosen(_ url: URL) async {
         do {
-            pending = PendingP12(name: url.lastPathComponent, data: try P12FileReader.read(url))
+            pending = PendingP12(name: url.lastPathComponent, data: try await P12FileReader.read(url))
             fileError = nil
         } catch let rejection as CertificateImportRejection {
             fileError = rejection.localizedDescription
