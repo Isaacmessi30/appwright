@@ -18,17 +18,29 @@ tag_versions "$TAG" >/dev/null
 SLUG=$(tag_slug "$TAG")
 ARCHIVE="$ROOT/work/dist/$APP_NAME_SAFE-$SLUG.xcarchive"
 IPA="$ROOT/work/dist/$APP_NAME_SAFE-$SLUG.ipa"
-HEAVY=(); command -v heavy >/dev/null && HEAVY=(heavy)
-
 "$ROOT/scripts/fetch-lc-deps.sh"   # OpenSSL.xcframework for the vendored LiveContainer ZSign
 (cd "$ROOT/host" && xcodegen generate)
 rm -rf "$ARCHIVE"
-(cd "$ROOT/host" && "${HEAVY[@]}" xcodebuild -project OnDeviceSwift.xcodeproj -scheme OnDeviceSwift \
-  -configuration Release -sdk iphoneos -destination generic/platform=iOS \
-  -derivedDataPath "$ROOT/work/build/host-app-device" -archivePath "$ARCHIVE" \
-  archive CODE_SIGNING_ALLOWED=NO \
-  MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD") > "$ROOT/work/app-device-archive-$SLUG.log" 2>&1 \
-  || { tail -30 "$ROOT/work/app-device-archive-$SLUG.log"; exit 1; }
+run_archive() {
+  (cd "$ROOT/host" && xcodebuild -project OnDeviceSwift.xcodeproj -scheme OnDeviceSwift \
+    -configuration Release -sdk iphoneos -destination generic/platform=iOS \
+    -derivedDataPath "$ROOT/work/build/host-app-device" -archivePath "$ARCHIVE" \
+    archive CODE_SIGNING_ALLOWED=NO \
+    MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD")
+}
+# `heavy` is the maintainer's optional wrapper; expanding an empty bash array
+# under `set -u` errors on stock macOS bash 3.2 (CI runners), so branch instead.
+if command -v heavy >/dev/null; then
+  (cd "$ROOT/host" && heavy xcodebuild -project OnDeviceSwift.xcodeproj -scheme OnDeviceSwift \
+    -configuration Release -sdk iphoneos -destination generic/platform=iOS \
+    -derivedDataPath "$ROOT/work/build/host-app-device" -archivePath "$ARCHIVE" \
+    archive CODE_SIGNING_ALLOWED=NO \
+    MARKETING_VERSION="$MARKETING" CURRENT_PROJECT_VERSION="$BUILD") > "$ROOT/work/app-device-archive-$SLUG.log" 2>&1 \
+    || { tail -30 "$ROOT/work/app-device-archive-$SLUG.log"; exit 1; }
+else
+  run_archive > "$ROOT/work/app-device-archive-$SLUG.log" 2>&1 \
+    || { tail -30 "$ROOT/work/app-device-archive-$SLUG.log"; exit 1; }
+fi
 "$ROOT/scripts/package-ipa.sh" "$ARCHIVE" "$IPA"
 # Record the build commit next to the IPA (publish.sh tags the GitHub release with it); "dirty" if the tree had changes.
 printf '%s %s\n' "$(git -C "$ROOT" rev-parse HEAD)" "$([ -n "$(git -C "$ROOT" status --porcelain)" ] && echo dirty || echo clean)" > "${IPA%.ipa}.sha"
