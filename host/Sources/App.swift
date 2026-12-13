@@ -10,6 +10,8 @@ struct OnDeviceSwiftApp: App {
     @State private var router: AgentDeepLinkRouter
     /// `appwright://run/<id>` links and the Open App intent: launch an installed app once the app is ready.
     @State private var runLinks: RunLinkRouter
+    /// A .p12 opened from Files or a share sheet; its password sheet shows over whatever screen is up.
+    @State private var incomingP12 = IncomingP12Router(ownedFolders: IncomingP12Router.systemOwnedFolders)
     /// The notification center keeps its delegate weakly.
     @State private var notificationDelegate: AgentNotificationDelegate
     /// Getting the iOS SDK; gates building app-wide.
@@ -112,7 +114,21 @@ struct OnDeviceSwiftApp: App {
             .sheet(isPresented: Bindable(sdkSetup).isPresentingSetup) { SDKSetupSheet().environment(sdkSetup) }
             // SideStore's and AltStore's certificate export calls back with appwright://certificate?cert=…&password=….
             // An agent link opens the project's sheet, a run link launches the app; anything else falls through to the runtime.
-            .onOpenURL { if !router.handle($0) && !runLinks.handle($0) { runtime.handleOpenURL($0) } }
+            // A .p12 or .pfx file goes to the same password prompt as Settings' "Import from file".
+            .onOpenURL { if !router.handle($0) && !runLinks.handle($0) && !incomingP12.handle($0) { runtime.handleOpenURL($0) } }
+            .sheet(item: Binding(get: { incomingP12.incoming }, set: { if $0 == nil { incomingP12.clear() } })) { file in
+                P12PasswordSheet(fileName: file.name) { password in
+                    let failure = await runtime.importFile(file.data, password: password)
+                    if failure == nil { incomingP12.clear() }
+                    return failure
+                }
+            }
+            .alert("Couldn't open certificate", isPresented: Binding(get: { incomingP12.notice != nil },
+                                                                     set: { if !$0 { incomingP12.clear() } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(incomingP12.notice ?? "")
+            }
         }
     }
 
