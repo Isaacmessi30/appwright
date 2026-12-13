@@ -113,7 +113,7 @@ public enum ProjectStoreError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .emptyName: "Name can't be empty."
-        case .invalidFileName(let n): "“\(n)” isn't a valid file name. Use a plain name ending in .swift."
+        case .invalidFileName(let n): "“\(n)” isn't a valid file name. Use a plain name ending in .swift, .py, .js, .go, .md, .txt, .toml or .json."
         case .duplicateFileName(let n): "A file named “\(n)” already exists."
         case .fileNotFound(let n): "No file named “\(n)”."
         case .projectNotFound: "Project not found."

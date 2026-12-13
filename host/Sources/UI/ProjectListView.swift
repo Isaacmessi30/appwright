@@ -272,7 +272,8 @@ struct ProjectListView: View {
                                             gitHubSeed: env.scenario?.importDemo?.gitHubText ?? ""))
         .task { await runImportDemo() }
         .sheet(isPresented: $isShowingNewProject) {
-            NewProjectSheet(initialTemplate: env.scenario?.picksTemplate ?? .blank, onCreate: create)
+            NewProjectSheet(initialTemplate: env.scenario?.picksTemplate ?? .blank, onCreate: create,
+                            onOpenSettings: { isShowingAgentSettings = true })
         }
         .alert("Rename Project", isPresented: isPromptingName, presenting: namePrompt) { prompt in
             TextField("Name", text: $nameDraft)
@@ -352,9 +353,19 @@ struct ProjectListView: View {
         }
     }
 
-    /// Creates the project from the chosen template and opens it.
-    private func create(name: String, template: ProjectTemplate) throws {
-        let project = try env.store.create(name: name, template: template)
+    /// Creates the project from the chosen template and opens it. Linux/Code
+    /// projects get code starter files plus a `.workstation.json` sidecar;
+    /// iOS App projects are created exactly as before (sidecar written too, so
+    /// the badge/routing has one source of truth).
+    private func create(name: String, choice: NewProjectChoice) throws {
+        let project: Project
+        switch choice.type {
+        case .iosSwift:
+            project = try env.store.create(name: name, template: choice.swiftTemplate)
+        case .linuxCode:
+            project = try env.store.create(name: name, template: choice.swiftTemplate, files: choice.files)
+        }
+        try? ProjectMetadataStore.write(type: choice.type, in: env.store.directory(project.id))
         reload()
         onOpen(project.id)
     }
@@ -442,7 +453,10 @@ struct ProjectListView: View {
 
     private func reload() {
         let listing = env.store.list()
-        rows = listing.projects.map { ProjectResult(id: $0.id, name: $0.name, lastBuild: try? env.store.lastBuild($0.id)) }
+        rows = listing.projects.map {
+            ProjectResult(id: $0.id, name: $0.name, lastBuild: try? env.store.lastBuild($0.id),
+                          projectType: ProjectMetadataStore.type(in: env.store.directory($0.id)))
+        }
         let installed = Set(GuestInstaller(root: env.installRoot).installedBundleIDs())
         installedIcons = Dictionary(uniqueKeysWithValues: listing.projects
             .filter { installed.contains($0.bundleID) }
@@ -483,6 +497,7 @@ private struct ProjectRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(result.name).font(.body.weight(.medium)).lineLimit(isLarge ? nil : 1)
                 subtitle.font(.subheadline).foregroundStyle(.secondary).lineLimit(isLarge ? nil : 1)
+                ProjectTypeBadge(type: result.projectType)
             }
             if !isLarge { Spacer(minLength: 8) }
             ResultIcon(succeeded: result.lastBuild?.succeeded).imageScale(isLarge ? .medium : .large)

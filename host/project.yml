@@ -44,6 +44,7 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - WorkstationExtension
       - Shared
       - ActivityUI
       - ../vendor/LiveContainer/LiveContainerSwiftUI/Models/LCAppInfo.h

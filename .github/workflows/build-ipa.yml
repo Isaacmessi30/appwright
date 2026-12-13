@@ -1,0 +1,132 @@
+# Builds a sideload-ready IPA on GitHub Actions WITHOUT a local Mac.
+#
+# ToolchainKit background (docs/building.md, scripts/package-toolchain.sh):
+# the real Swift/LLVM frontend+linker is a ~700 MB STATIC library linked into
+# the app binary. It cannot be rebuilt on a GitHub-hosted runner (needs Xcode
+# 27.2, ~60 GB, hours) and cannot be extracted back out of a release IPA.
+#
+# This workflow runs in two modes, in priority order:
+#   1. REAL: a prebuilt `toolchainkit-dist` artifact (ToolchainKit.xcframework
+#      + resource-dir/, built once on a Mac per docs/building.md steps 1-4 and
+#      uploaded to this workflow) -> full Appwright, Swift mode works.
+#   2. STUB (fallback, clearly labelled): a 3-function stub ToolchainKit
+#      (swift-frontend/lld return 127 "unavailable") + ResourceDir and macro
+#      plugins extracted from the matching upstream release IPA. The app
+#      compiles, installs and runs; ONLY the on-device Swift compiler feature
+#      is disabled. Linux/Code mode and Aurelius deploy are fully testable.
+name: Build IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag for versioning (sN, e.g. s1)"
+        required: true
+        default: "s1"
+
+permissions:
+  contents: read
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version || true
+          swift --version || true
+
+      - name: EditRunKit tests
+        working-directory: host/EditRunKit
+        run: swift test
+
+      - name: Download prebuilt toolchain artifact (optional)
+        id: real-toolchain
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: toolchainkit-dist
+          path: work/dist
+
+      - name: Use real toolchain if present, else build stub
+        id: toolchain
+        run: |
+          if [ -e work/dist/ToolchainKit.xcframework ]; then
+            echo "mode=real" >> "$GITHUB_OUTPUT"
+            echo "Using REAL ToolchainKit from artifact."
+          else
+            echo "mode=stub" >> "$GITHUB_OUTPUT"
+            echo "::warning::No toolchainkit-dist artifact found. Building STUB toolchain: Swift on-device compile will be disabled in this IPA. Upload a real artifact (built per docs/building.md) for full functionality."
+            mkdir -p work/dist/ToolchainKit-headers work/stub
+            cp host/Toolchain/ToolchainShim.h work/dist/ToolchainKit-headers/
+            cat > work/dist/ToolchainKit-headers/module.modulemap <<'EOF'
+          module ToolchainKit {
+            header "ToolchainShim.h"
+            export *
+          }
+          EOF
+            cat > work/stub/stub.c <<'EOF'
+          #include <fcntl.h>
+          #include <string.h>
+          #include <unistd.h>
+          static int unavailable(const char *tool, const char *logPath) {
+            if (logPath) {
+              int fd = open(logPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
+              if (fd >= 0) {
+                const char *a = "stub toolchain: ", *b = tool,
+                           *c = " unavailable in this build\n";
+                (void)!write(fd, a, strlen(a));
+                (void)!write(fd, b, strlen(b));
+                (void)!write(fd, c, strlen(c));
+                close(fd);
+              }
+            }
+            return 127;
+          }
+          int otc_frontend(int argc, const char *const *argv, const char *logPath) {
+            (void)argc; (void)argv; return unavailable("swift-frontend", logPath);
+          }
+          int otc_link(int argc, const char *const *argv, const char *logPath) {
+            (void)argc; (void)argv; return unavailable("lld", logPath);
+          }
+          int otc_link_can_run_again(void) { return 1; }
+          EOF
+            xcrun -sdk iphoneos clang -target arm64-apple-ios17.0 -c work/stub/stub.c -o work/stub/stub.o
+            xcrun libtool -static -no_warning_for_no_symbols -o work/stub/libToolchainKit.a work/stub/stub.o
+            xcodebuild -create-xcframework \
+              -library work/stub/libToolchainKit.a \
+              -headers work/dist/ToolchainKit-headers \
+              -output work/dist/ToolchainKit.xcframework
+          fi
+
+      - name: Extract ResourceDir + macro plugins from upstream IPA (if missing)
+        run: |
+          if [ -d work/dist/resource-dir ] && [ -f work/dist/macro-plugins/ios/libSwiftInProcPluginServer.dylib ]; then
+            echo "ResourceDir and macro plugins already present."
+            exit 0
+          fi
+          echo "Extracting from upstream Appwright v1.0+49 release IPA..."
+          mkdir -p work/upstream work/dist/resource-dir work/dist/macro-plugins/ios
+          curl -fL -o work/upstream/app.ipa \
+            "https://github.com/blackpaw-studio/appwright/releases/download/v1.0%2B49/Appwright-v1.0-49.ipa"
+          (cd work/upstream && unzip -q app.ipa)
+          APP=$(find work/upstream/Payload -maxdepth 1 -name "*.app" | head -1)
+          echo "App bundle: $APP"
+          cp -R "$APP/ResourceDir/." work/dist/resource-dir/
+          cp "$APP/Frameworks/"*.dylib work/dist/macro-plugins/ios/
+          ls work/dist/macro-plugins/ios/ work/dist/resource-dir/ | head -30
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build unsigned device IPA
+        run: scripts/build-device-ipa.sh "${{ inputs.tag }}"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: appwright-${{ inputs.tag }}-${{ steps.toolchain.outputs.mode }}
+          path: work/dist/*.ipa
+          if-no-files-found: error

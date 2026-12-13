@@ -18,6 +18,8 @@ struct SettingsRootView: View {
         Form {
             modelSection
             providersSection
+            JITSettingsSection()
+            AureliusSettingsSection()
             toolsSection
             importSection
             deviceSection
@@ -76,6 +78,14 @@ struct SettingsRootView: View {
                 NavigationLink(value: SettingsDestination.customServer(preset: nil)) {
                     SettingsRow(icon: .custom, title: providers.custom?.name ?? "Add Custom Server",
                                 status: .customServer(config: providers.custom, status: providers.customStatus))
+                }
+                // One-tap OpenAI-compatible presets (Workstation extension). Each
+                // opens the existing custom-server form prefilled; the key is
+                // stored by that form in the Keychain, as everywhere else.
+                ForEach(AIProviderPresets.all) { preset in
+                    NavigationLink(value: SettingsDestination.customServer(preset: preset.draft)) {
+                        SettingsRow(icon: .custom, title: preset.name, value: "Preset")
+                    }
                 }
             }
         } header: {

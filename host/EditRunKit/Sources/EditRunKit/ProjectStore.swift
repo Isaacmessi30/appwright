@@ -26,15 +26,29 @@ public struct ProjectStore {
 
     /// `isAutomaticName` marks a placeholder name the agent may replace (see `applyAgentName`).
     public func create(name: String, isAutomaticName: Bool = false, template: ProjectTemplate = .blank) throws -> Project {
+        try create(name: name, isAutomaticName: isAutomaticName, template: template, files: nil)
+    }
+
+    /// Creates a project from explicit starter `files` instead of a SwiftUI
+    /// template (the Workstation extension's Linux/Code projects). Names are
+    /// validated before anything is written.
+    public func create(name: String, isAutomaticName: Bool = false, template: ProjectTemplate = .blank,
+                       files: [(name: String, contents: String)]?) throws -> Project {
         let trimmed = try Self.validName(name)
+        let starter = files ?? template.files
+        var accepted: [String] = []
+        for file in starter {
+            try Self.validateFileName(file.name, existing: accepted)
+            accepted.append(file.name)
+        }
         let id = makeUUID()
         let project = Project(id: id, name: trimmed, displayName: trimmed,
                               bundleID: Self.bundleID(for: id),
-                              fileOrder: template.files.map(\.name),
+                              fileOrder: starter.map(\.name),
                               nameIsAutomatic: isAutomaticName, template: template)
         let dir = directory(id)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for file in template.files {
+        for file in starter {
             try Data(file.contents.utf8).write(to: dir.appendingPathComponent(file.name), options: .atomic)
         }
         try saveManifest(project)
@@ -358,9 +372,22 @@ public struct ProjectStore {
             to: directory(project.id).appendingPathComponent(Self.manifestName), options: .atomic)
     }
 
+    /// Extensions a project file may carry. `.swift` projects are unaffected
+    /// (their folders hold no other files with these extensions at the root);
+    /// Linux/Code projects (Python/JS/Go) reconcile through the same path.
+    static let sourceFileExtensions: Set<String> = ["swift", "py", "js", "mjs", "ts", "go", "md", "txt", "toml", "json", "html", "css"]
+
+    /// Root-level manifest/state files with source-like extensions that are
+    /// never project sources.
+    private static let nonSourceNames: Set<String> = [Self.manifestName, Self.lastBuildName, Self.lastLaunchName]
+
     private func swiftFiles(in dir: URL) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: dir.path)
-            .filter { $0.hasSuffix(".swift") && !$0.hasPrefix(".") }
+            .filter { name in
+                !name.hasPrefix(".")
+                    && !Self.nonSourceNames.contains(name)
+                    && Self.sourceFileExtensions.contains((name as NSString).pathExtension.lowercased())
+            }
     }
 
     static func validName(_ name: String) throws -> String {
@@ -370,8 +397,9 @@ public struct ProjectStore {
     }
 
     static func validateFileName(_ name: String, existing: [String]) throws {
-        let stem = name.dropLast(".swift".count)
-        guard name.hasSuffix(".swift"), !stem.isEmpty,
+        let ext = (name as NSString).pathExtension.lowercased()
+        let stem = (name as NSString).deletingPathExtension
+        guard sourceFileExtensions.contains(ext), !stem.isEmpty,
               !name.hasPrefix("."), !name.contains("/"), !name.contains(".."),
               !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { throw ProjectStoreError.invalidFileName(name) }

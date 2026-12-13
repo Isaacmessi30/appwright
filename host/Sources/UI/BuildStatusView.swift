@@ -127,9 +127,14 @@ struct ProjectResult: Identifiable {
     let id: UUID
     let name: String
     let lastBuild: LastBuild?
+    /// From the `.workstation.json` sidecar; `.iosSwift` when there is none.
+    var projectType: ProjectType = .iosSwift
 
     static func load(from store: ProjectStore) -> [ProjectResult] {
-        store.list().projects.map { ProjectResult(id: $0.id, name: $0.name, lastBuild: try? store.lastBuild($0.id)) }
+        store.list().projects.map {
+            ProjectResult(id: $0.id, name: $0.name, lastBuild: try? store.lastBuild($0.id),
+                          projectType: ProjectMetadataStore.type(in: store.directory($0.id)))
+        }
     }
 }
 

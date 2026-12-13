@@ -10,13 +10,81 @@ struct ProjectScreen: View {
 
     var body: some View {
         if let project = try? env.store.load(id) {
-            ProjectView(model: ProjectEditorModel(project: project, store: env.store, builder: env.builder,
-                                                  session: env.session),
-                        env: env, chat: env.agentChats.session(for: project), presentsAgent: presentsAgent)
+            if ProjectMetadataStore.type(in: env.store.directory(id)) == .linuxCode {
+                // Linux/Code projects open the Workstation workspace (behind the
+                // JIT gate), never the Swift editor or its build pipeline.
+                LinuxProjectGate(projectDir: env.store.directory(id), projectName: project.name, env: env)
+            } else {
+                ProjectView(model: ProjectEditorModel(project: project, store: env.store, builder: env.builder,
+                                                      session: env.session),
+                            env: env, chat: env.agentChats.session(for: project), presentsAgent: presentsAgent)
+            }
         } else {
             ContentUnavailableView("Project Not Found", systemImage: "questionmark.folder",
                                    description: Text("It may have been deleted."))
         }
+    }
+}
+
+/// The JIT gate for opening a Linux/Code project, then the workspace itself.
+/// Strict mode blocks; lenient mode warns once (exact copy in `JITGate`) and the
+/// user may continue without JIT.
+private struct LinuxProjectGate: View {
+    let projectDir: URL
+    let projectName: String
+    let env: EditorEnvironment
+
+    @StateObject private var jit = JITStatusManager()
+    @AppStorage(AppConstants.jitExecutionModeKey) private var modeRaw = JITExecutionMode.allowWithoutJIT.rawValue
+    @State private var proceededWithoutJIT = false
+    @State private var showingWarning = false
+    @State private var showingSettings = false
+    @Environment(\.dismiss) private var dismiss
+
+    private var mode: JITExecutionMode { JITExecutionMode(rawValue: modeRaw) }
+    private var decision: JITGateDecision {
+        if proceededWithoutJIT { return .proceed }
+        return JITGate.decide(state: jit.state, mode: mode)
+    }
+
+    var body: some View {
+        Group {
+            switch decision {
+            case .proceed:
+                LinuxWorkspaceView(projectDir: projectDir, projectName: projectName,
+                                   settings: env.agentSettings,
+                                   onOpenSettings: { showingSettings = true })
+            case .blocked:
+                ContentUnavailableView {
+                    Label("JIT Required", systemImage: "bolt.slash")
+                } description: {
+                    Text("Your settings are configured to only run with JIT enabled. Please enable JIT or change this in Settings.")
+                } actions: {
+                    Button("How to Enable JIT") { UIApplication.shared.open(AppConstants.jitGuideURL) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Open Settings") { showingSettings = true }
+                        .buttonStyle(.bordered)
+                    Button("Go Back") { dismiss() }
+                        .buttonStyle(.bordered)
+                }
+            case .needsWarning:
+                LinuxWorkspaceView(projectDir: projectDir, projectName: projectName,
+                                   settings: env.agentSettings,
+                                   onOpenSettings: { showingSettings = true })
+            }
+        }
+        .onAppear {
+            jit.refresh()
+            if decision == .needsWarning { showingWarning = true }
+        }
+        .alert("JIT Recommended", isPresented: $showingWarning) {
+            Button("How to Enable JIT") { UIApplication.shared.open(AppConstants.jitGuideURL) }
+            Button("Continue Without JIT") { proceededWithoutJIT = true }
+            Button("Go Back", role: .cancel) { dismiss() }
+        } message: {
+            Text(JITGate.warningMessage)
+        }
+        .sheet(isPresented: $showingSettings) { SettingsSheet(env: env) }
     }
 }
 
