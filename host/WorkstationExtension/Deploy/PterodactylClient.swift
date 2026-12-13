@@ -149,20 +149,24 @@ struct PterodactylClient {
         // materialises a zip of the staging folder (no zip binary on iOS, and
         // FileManager.zipItem is unavailable to this target). The accessor URL
         // is only valid inside the closure, so copy it out there.
-        var coordinatorError: NSError?
+        // `error:` is inout for the duration of the call, so the accessor
+        // closure must report its own failure through a separate box.
+        var coordinationError: NSError?
+        var copyError: NSError?
         var zipped: URL?
         NSFileCoordinator(filePresenter: nil).coordinate(
-            readingItemAt: staging, options: [.forUploading], error: &coordinatorError
+            readingItemAt: staging, options: [.forUploading], error: &coordinationError
         ) { packagedURL in
             do {
                 try fm.copyItem(at: packagedURL, to: archive)
                 zipped = archive
             } catch {
-                coordinatorError = error as NSError
+                copyError = error as NSError
             }
         }
         try? fm.removeItem(at: staging)
-        if let coordinatorError { throw coordinatorError }
+        if let coordinationError { throw coordinationError }
+        if let copyError { throw copyError }
         guard let zipped else { throw ClientError.zipFailed }
         return zipped
     }
