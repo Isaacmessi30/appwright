@@ -38,7 +38,10 @@ public struct ProjectStore {
         let starter = files ?? template.files
         var accepted: [String] = []
         for file in starter {
-            try Self.validateFileName(file.name, existing: accepted)
+            // Explicit starter files (Linux/Code projects) may use code
+            // extensions; template files are `.swift` and pass either way.
+            try Self.validateFileName(file.name, existing: accepted,
+                                      allowedExtensions: Self.codeFileExtensions.union(Self.swiftFileExtensions))
             accepted.append(file.name)
         }
         let id = makeUUID()
@@ -109,7 +112,7 @@ public struct ProjectStore {
     /// Loads a project, reconciling `fileOrder` with the `.swift` files on disk and persisting any change.
     public func load(_ id: UUID) throws -> Project {
         var project = try readManifest(in: directory(id))
-        let onDisk = try swiftFiles(in: directory(id))
+        let onDisk = try swiftFiles(in: directory(id), allowedExtensions: allowedExtensions(for: id))
         var order = project.fileOrder.filter(onDisk.contains)
         order += onDisk.filter { !order.contains($0) }.sorted()
         let assets = assetStore(for: id)
@@ -238,7 +241,7 @@ public struct ProjectStore {
 
     public func addFile(_ id: UUID, name: String, contents: String = "") throws -> Project {
         var project = try load(id)
-        try Self.validateFileName(name, existing: project.fileOrder)
+        try Self.validateFileName(name, existing: project.fileOrder, allowedExtensions: allowedExtensions(for: id))
         try Data(contents.utf8).write(to: directory(id).appendingPathComponent(name), options: .atomic)
         project.fileOrder.append(name)
         try saveManifest(project)
@@ -248,7 +251,8 @@ public struct ProjectStore {
     public func renameFile(_ id: UUID, from old: String, to new: String) throws -> Project {
         var project = try load(id)
         guard let index = project.fileOrder.firstIndex(of: old) else { throw ProjectStoreError.fileNotFound(old) }
-        try Self.validateFileName(new, existing: project.fileOrder.filter { $0 != old })
+        try Self.validateFileName(new, existing: project.fileOrder.filter { $0 != old },
+                                  allowedExtensions: allowedExtensions(for: id))
         let dir = directory(id)
         try FileManager.default.moveItem(at: dir.appendingPathComponent(old), to: dir.appendingPathComponent(new))
         project.fileOrder[index] = new
@@ -277,12 +281,12 @@ public struct ProjectStore {
     }
 
     public func read(file: String, in id: UUID) throws -> String {
-        try Self.validateFileName(file, existing: [])
+        try Self.validateFileName(file, existing: [], allowedExtensions: allowedExtensions(for: id))
         return try String(contentsOf: directory(id).appendingPathComponent(file), encoding: .utf8)
     }
 
     public func write(file: String, contents: String, in id: UUID) throws {
-        try Self.validateFileName(file, existing: [])
+        try Self.validateFileName(file, existing: [], allowedExtensions: allowedExtensions(for: id))
         try Data(contents.utf8).write(to: directory(id).appendingPathComponent(file), options: .atomic)
     }
 
@@ -290,9 +294,10 @@ public struct ProjectStore {
     /// manifest last with the new order. Every name is validated first, so nothing is touched if one is bad.
     @discardableResult
     public func replaceSources(of id: UUID, with sources: [(name: String, contents: String)]) throws -> Project {
+        let allowed = allowedExtensions(for: id)
         var accepted: [String] = []
         for source in sources {
-            try Self.validateFileName(source.name, existing: accepted)
+            try Self.validateFileName(source.name, existing: accepted, allowedExtensions: allowed)
             accepted.append(source.name)
         }
         var project = try readManifest(in: directory(id))
@@ -300,7 +305,7 @@ public struct ProjectStore {
         // On a case-insensitive volume a write keeps an existing file's spelling, and the stale pass below would
         // then delete it as "not listed". Give such a file the requested spelling first (via a temp name, since a
         // case-only move can collide with itself).
-        let existing = try swiftFiles(in: dir)
+        let existing = try swiftFiles(in: dir, allowedExtensions: allowed)
         for source in sources where !existing.contains(source.name) {
             guard let other = existing.first(where: { $0.caseInsensitiveCompare(source.name) == .orderedSame }) else { continue }
             let temp = dir.appendingPathComponent(".replace-\(UUID().uuidString).tmp")
@@ -310,7 +315,7 @@ public struct ProjectStore {
         for source in sources {
             try Data(source.contents.utf8).write(to: dir.appendingPathComponent(source.name), options: .atomic)
         }
-        for stale in try swiftFiles(in: dir) where !accepted.contains(stale) {
+        for stale in try swiftFiles(in: dir, allowedExtensions: allowed) where !accepted.contains(stale) {
             try FileManager.default.removeItem(at: dir.appendingPathComponent(stale))
         }
         project.fileOrder = accepted
@@ -372,22 +377,43 @@ public struct ProjectStore {
             to: directory(project.id).appendingPathComponent(Self.manifestName), options: .atomic)
     }
 
-    /// Extensions a project file may carry. `.swift` projects are unaffected
-    /// (their folders hold no other files with these extensions at the root);
-    /// Linux/Code projects (Python/JS/Go) reconcile through the same path.
-    static let sourceFileExtensions: Set<String> = ["swift", "py", "js", "mjs", "ts", "go", "md", "txt", "toml", "json", "html", "css"]
+    /// Extensions a Swift project's files may carry — deliberately `.swift`
+    /// only, exactly as before the Workstation extension.
+    static let swiftFileExtensions: Set<String> = ["swift"]
+
+    /// Extensions a Linux/Code project's files may carry (Python/JS/Go bots).
+    static let codeFileExtensions: Set<String> = ["py", "js", "mjs", "ts", "go", "md", "txt", "toml", "json", "html", "css"]
 
     /// Root-level manifest/state files with source-like extensions that are
     /// never project sources.
     private static let nonSourceNames: Set<String> = [Self.manifestName, Self.lastBuildName, Self.lastLaunchName]
 
-    private func swiftFiles(in dir: URL) throws -> [String] {
+    /// Which extension set a project uses, from its `.workstation.json` sidecar
+    /// (the host app's `ProjectMetadataStore` writes it; EditRunKit only reads
+    /// the `type` string). No sidecar / unreadable = a Swift project.
+    func allowedExtensions(for id: UUID) -> Set<String> {
+        let dir = directory(id)
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent(".workstation.json")),
+              let sidecar = try? JSONDecoder().decode(SidecarType.self, from: data),
+              sidecar.type == "linux_code"
+        else { return Self.swiftFileExtensions }
+        return Self.codeFileExtensions.union(Self.swiftFileExtensions)
+    }
+
+    private struct SidecarType: Codable { let type: String }
+
+    /// Files at the project root with an allowed extension, for reconciliation.
+    private func swiftFiles(in dir: URL, allowedExtensions: Set<String>) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: dir.path)
             .filter { name in
                 !name.hasPrefix(".")
                     && !Self.nonSourceNames.contains(name)
-                    && Self.sourceFileExtensions.contains((name as NSString).pathExtension.lowercased())
+                    && allowedExtensions.contains((name as NSString).pathExtension.lowercased())
             }
+    }
+
+    private func swiftFiles(in dir: URL) throws -> [String] {
+        try swiftFiles(in: dir, allowedExtensions: Self.swiftFileExtensions)
     }
 
     static func validName(_ name: String) throws -> String {
@@ -396,10 +422,15 @@ public struct ProjectStore {
         return trimmed
     }
 
+    /// Swift projects: `.swift` only, exactly as before the extension.
     static func validateFileName(_ name: String, existing: [String]) throws {
+        try validateFileName(name, existing: existing, allowedExtensions: swiftFileExtensions)
+    }
+
+    static func validateFileName(_ name: String, existing: [String], allowedExtensions: Set<String>) throws {
         let ext = (name as NSString).pathExtension.lowercased()
         let stem = (name as NSString).deletingPathExtension
-        guard sourceFileExtensions.contains(ext), !stem.isEmpty,
+        guard allowedExtensions.contains(ext), !stem.isEmpty,
               !name.hasPrefix("."), !name.contains("/"), !name.contains(".."),
               !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { throw ProjectStoreError.invalidFileName(name) }
